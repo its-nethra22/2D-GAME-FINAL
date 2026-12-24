@@ -129,6 +129,7 @@
   const state = {
     gameState: GAME_STATES.TITLE,
     currentLevelIndex: 0,
+    unlockedLevel: 1,
     width: 0,
     height: 0,
     dpr: 1,
@@ -300,6 +301,12 @@
         return;
       }
 
+      if (key === "r") {
+        e.preventDefault();
+        resetGameplay();
+        return;
+      }
+
       const num = parseInt(key, 10);
       if (num >= 1 && num <= state.pumpNodes.length) {
         state.selectedNodeIndex = num - 1;
@@ -339,6 +346,22 @@
     }
   }
 
+  const OVERLAY_RESTART_BTN = {
+    x: WORLD.width * 0.5 - 90,
+    y: WORLD.height * 0.5 + 48,
+    width: 180,
+    height: 38,
+  };
+
+  function isPointInRect(px, py, rect) {
+    return (
+      px >= rect.x &&
+      px <= rect.x + rect.width &&
+      py >= rect.y &&
+      py <= rect.y + rect.height
+    );
+  }
+
   function handlePointerDown(e) {
     if (state.gameState === GAME_STATES.TITLE) {
       setGameState(GAME_STATES.PLAYING);
@@ -346,10 +369,22 @@
     }
 
     if (
+      state.gameState === GAME_STATES.PAUSED ||
       state.gameState === GAME_STATES.VICTORY ||
       state.gameState === GAME_STATES.DEFEAT
     ) {
-      setGameState(GAME_STATES.PLAYING);
+      const pos = screenToWorld(e.clientX, e.clientY);
+      if (isPointInRect(pos.x, pos.y, OVERLAY_RESTART_BTN)) {
+        resetGameplay();
+        state.gameState = GAME_STATES.PLAYING;
+        return;
+      }
+      if (
+        state.gameState === GAME_STATES.VICTORY ||
+        state.gameState === GAME_STATES.DEFEAT
+      ) {
+        setGameState(GAME_STATES.PLAYING);
+      }
       return;
     }
 
@@ -516,6 +551,9 @@
             state.pressure = Math.max(0, state.pressure - 8);
           }
           if (state.deliveredCount >= level.targetDeliveries) {
+            if (state.currentLevelIndex === 0) {
+              state.unlockedLevel = Math.max(state.unlockedLevel, 2);
+            }
             setGameState(GAME_STATES.VICTORY);
           }
         }
@@ -1151,13 +1189,13 @@
     ctx.fillRect(0, 0, WORLD.width, WORLD.height);
   }
 
-  function drawOverlayCard(title, subtitle, hint, accentColor) {
+  function drawOverlayCard(title, subtitle, hint, accentColor, showRestartButton = false) {
     ctx.save();
     ctx.fillStyle = "rgba(16, 12, 10, 0.68)";
     ctx.fillRect(0, 0, WORLD.width, WORLD.height);
 
-    const cardW = 540;
-    const cardH = 220;
+    const cardW = 560;
+    const cardH = showRestartButton ? 250 : 220;
     const cardX = (WORLD.width - cardW) * 0.5;
     const cardY = (WORLD.height - cardH) * 0.5;
 
@@ -1172,16 +1210,29 @@
     ctx.textBaseline = "middle";
 
     ctx.fillStyle = "#f4ece1";
-    ctx.font = "700 36px system-ui, -apple-system, sans-serif";
-    ctx.fillText(title, WORLD.width * 0.5, cardY + 68);
+    ctx.font = "700 34px system-ui, -apple-system, sans-serif";
+    ctx.fillText(title, WORLD.width * 0.5, cardY + 58);
 
     ctx.fillStyle = "#d1c2b3";
     ctx.font = "18px system-ui, -apple-system, sans-serif";
-    ctx.fillText(subtitle, WORLD.width * 0.5, cardY + 118);
+    ctx.fillText(subtitle, WORLD.width * 0.5, cardY + 106);
 
     ctx.fillStyle = accentColor;
     ctx.font = "600 15px system-ui, -apple-system, sans-serif";
-    ctx.fillText(hint, WORLD.width * 0.5, cardY + 168);
+    ctx.fillText(hint, WORLD.width * 0.5, cardY + 148);
+
+    if (showRestartButton) {
+      const btn = OVERLAY_RESTART_BTN;
+      ctx.fillStyle = "#33251e";
+      ctx.fillRect(btn.x, btn.y, btn.width, btn.height);
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(btn.x, btn.y, btn.width, btn.height);
+
+      ctx.fillStyle = "#f4ece1";
+      ctx.font = "600 14px system-ui, -apple-system, sans-serif";
+      ctx.fillText("Restart Level [R]", btn.x + btn.width * 0.5, btn.y + btn.height * 0.5);
+    }
 
     ctx.restore();
   }
@@ -1193,35 +1244,41 @@
           "Kiln-Glaze Archimedes",
           "Master the kiln, copper pipes, and water channels",
           "Press Enter, Space, or Click to Start",
-          "#e88a44"
+          "#e88a44",
+          false
         );
         break;
       case GAME_STATES.PAUSED:
         drawOverlayCard(
           "Paused",
           "The kiln chamber is held steady",
-          "Press P or Esc to Resume  •  Press R to Restart",
-          "#e88a44"
+          "Press P or Esc to Resume",
+          "#e88a44",
+          true
         );
         break;
       case GAME_STATES.VICTORY: {
         const hasNext = state.currentLevelIndex < LEVELS.length - 1;
         drawOverlayCard(
-          hasNext ? "Level 1 Complete!" : "Chamber Mastered!",
-          `Completed in ${state.playTime.toFixed(1)}s`,
+          hasNext ? "Level 1 Complete!" : "Game Complete — Kiln Mastered!",
+          hasNext
+            ? `Level 2 Unlocked! Completed in ${state.playTime.toFixed(1)}s`
+            : `All chambers completed in ${state.playTime.toFixed(1)}s`,
           hasNext
             ? "Press Enter or Click for Level 2  •  Esc for Title"
             : "Press Enter or Click to Play Again  •  Esc for Title",
-          "#63c78a"
+          "#63c78a",
+          true
         );
         break;
       }
       case GAME_STATES.DEFEAT:
         drawOverlayCard(
           "Kiln Ruined",
-          "The glaze cracked under pressure",
+          "Thermal pressure overwhelmed the chamber",
           "Press Enter or Click to Retry  •  Esc for Title",
-          "#e05a47"
+          "#e05a47",
+          true
         );
         break;
       case GAME_STATES.PLAYING:
