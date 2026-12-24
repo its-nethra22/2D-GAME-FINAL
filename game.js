@@ -54,6 +54,7 @@
       name: "Level 1 — Tutorial Chamber",
       thermalCracksEnabled: false,
       spotlightEnabled: false,
+      pressureEnabled: false,
       targetDeliveries: 5,
       chamber: {
         reservoir: {
@@ -86,6 +87,7 @@
       name: "Level 2 — Kiln Finale",
       thermalCracksEnabled: true,
       spotlightEnabled: true,
+      pressureEnabled: true,
       targetDeliveries: 6,
       chamber: {
         reservoir: {
@@ -142,6 +144,7 @@
     parcelSpawnTimer: 0,
     deliveredCount: 0,
     cisternFill: 0,
+    pressure: 0,
     spotlight: {
       x: 640,
       y: 360,
@@ -195,6 +198,7 @@
     state.parcelSpawnTimer = 0.6;
     state.deliveredCount = 0;
     state.cisternFill = 0;
+    state.pressure = 0;
     state.spotlight.angle = 0;
     state.keys.ArrowLeft = false;
     state.keys.ArrowRight = false;
@@ -394,6 +398,14 @@
       state.spotlight.angle += state.spotlight.speed * dt;
     }
 
+    if (level.pressureEnabled) {
+      state.pressure = Math.min(100, state.pressure + 1.8 * dt);
+      if (state.pressure >= 100) {
+        setGameState(GAME_STATES.DEFEAT);
+        return;
+      }
+    }
+
     const targetFill = Math.min(1, state.deliveredCount / level.targetDeliveries);
     state.cisternFill += (targetFill - state.cisternFill) * Math.min(1, dt * 4);
   }
@@ -453,6 +465,13 @@
         });
         if (hitCrack) {
           state.parcels.splice(i, 1);
+          if (level.pressureEnabled) {
+            state.pressure = Math.min(100, state.pressure + 6);
+            if (state.pressure >= 100) {
+              setGameState(GAME_STATES.DEFEAT);
+              return;
+            }
+          }
           continue;
         }
       }
@@ -493,6 +512,9 @@
           p.currentNode = "cistern";
           p.movementState = "delivered";
           state.deliveredCount += 1;
+          if (level.pressureEnabled) {
+            state.pressure = Math.max(0, state.pressure - 8);
+          }
           if (state.deliveredCount >= level.targetDeliveries) {
             setGameState(GAME_STATES.VICTORY);
           }
@@ -1059,7 +1081,29 @@
     // Cistern fill percentage (right)
     ctx.fillStyle = pct >= 100 ? "#63c78a" : "#7ee8ff";
     ctx.textAlign = "right";
-    ctx.fillText(`Cistern: ${pct}%`, WORLD.width - 74, 28);
+    ctx.fillText(`Cistern: ${pct}%`, level.pressureEnabled ? WORLD.width - 210 : WORLD.width - 74, 28);
+
+    // Thermal pressure meter (Level 2)
+    if (level.pressureEnabled) {
+      const barX = WORLD.width - 190;
+      const barY = 20;
+      const barW = 116;
+      const barH = 16;
+      const ratio = Math.min(1, state.pressure / 100);
+
+      ctx.fillStyle = "#2b1d17";
+      ctx.fillRect(barX, barY, barW, barH);
+      ctx.fillStyle = ratio > 0.75 ? "#e05a47" : ratio > 0.45 ? "#e88a44" : "#63c78a";
+      ctx.fillRect(barX, barY, barW * ratio, barH);
+      ctx.strokeStyle = "rgba(244, 236, 225, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX, barY, barW, barH);
+
+      ctx.fillStyle = "#f4ece1";
+      ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`PRESSURE ${Math.round(state.pressure)}%`, barX + barW * 0.5, barY + 8.5);
+    }
 
     // Bottom contextual tutorial hint positioned inside the bottom wall margin
     ctx.fillStyle = "rgba(20, 14, 11, 0.9)";
