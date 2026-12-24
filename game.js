@@ -92,6 +92,9 @@
     playTime: 0,
     running: false,
     selectedNodeIndex: 0,
+    parcels: [],
+    parcelSpawnTimer: 0,
+    deliveredCount: 0,
     keys: {
       ArrowLeft: false,
       ArrowRight: false,
@@ -131,6 +134,9 @@
   function resetGameplay() {
     state.playTime = 0;
     state.selectedNodeIndex = 0;
+    state.parcels = [];
+    state.parcelSpawnTimer = 0.6;
+    state.deliveredCount = 0;
     state.keys.ArrowLeft = false;
     state.keys.ArrowRight = false;
     const initialOrientations = [1, 2];
@@ -309,6 +315,116 @@
       } else {
         node.angle += diff * Math.min(1, node.rotationSpeed * dt);
         node.active = true;
+      }
+    }
+
+    updateParcels(dt);
+  }
+
+  function spawnParcel() {
+    const ch = CHAMBER.channels[0];
+    state.parcels.push({
+      x: ch.x,
+      y: ch.y + ch.height * 0.5,
+      currentNode: "lower-to-pump1",
+      movementState: "flowing",
+      progress: 0,
+      radius: 8,
+    });
+  }
+
+  function updateParcels(dt) {
+    state.parcelSpawnTimer -= dt;
+    if (state.parcelSpawnTimer <= 0 && state.parcels.length < 18) {
+      spawnParcel();
+      state.parcelSpawnTimer = 1.35;
+    }
+
+    const pump1 = state.pumpNodes[0];
+    const pump2 = state.pumpNodes[1];
+    const ch0 = CHAMBER.channels[0];
+    const ch1 = CHAMBER.channels[1];
+    const ch2 = CHAMBER.channels[2];
+    const cistern = CHAMBER.cistern;
+
+    for (let i = state.parcels.length - 1; i >= 0; i--) {
+      const p = state.parcels[i];
+
+      if (p.currentNode === "lower-to-pump1") {
+        p.movementState = "flowing";
+        p.progress += dt * 0.75;
+        p.x = ch0.x + ch0.width * Math.min(1, p.progress);
+        p.y = ch0.y + ch0.height * 0.5;
+        if (p.progress >= 1) {
+          p.currentNode = "pump1";
+          p.progress = 0;
+        }
+      } else if (p.currentNode === "pump1") {
+        if (pump1.aligned) {
+          p.movementState = "lifting";
+          p.progress += dt * 1.1;
+          p.x = pump1.x;
+          p.y =
+            ch0.y +
+            ch0.height * 0.5 +
+            (ch1.y + ch1.height * 0.5 - (ch0.y + ch0.height * 0.5)) *
+              Math.min(1, p.progress);
+          if (p.progress >= 1) {
+            p.currentNode = "pump1-to-pump2";
+            p.progress = 0;
+          }
+        } else {
+          p.movementState = "waiting";
+          p.x = pump1.x - 18;
+          p.y = ch0.y + ch0.height * 0.5;
+        }
+      } else if (p.currentNode === "pump1-to-pump2") {
+        p.movementState = "flowing";
+        p.progress += dt * 0.55;
+        p.x = ch1.x + ch1.width * Math.min(1, p.progress);
+        p.y = ch1.y + ch1.height * 0.5;
+        if (p.progress >= 1) {
+          p.currentNode = "pump2";
+          p.progress = 0;
+        }
+      } else if (p.currentNode === "pump2") {
+        if (pump2.aligned) {
+          p.movementState = "lifting";
+          p.progress += dt * 1.1;
+          p.x = pump2.x;
+          p.y =
+            ch1.y +
+            ch1.height * 0.5 +
+            (ch2.y + ch2.height * 0.5 - (ch1.y + ch1.height * 0.5)) *
+              Math.min(1, p.progress);
+          if (p.progress >= 1) {
+            p.currentNode = "pump2-to-cistern";
+            p.progress = 0;
+          }
+        } else {
+          p.movementState = "waiting";
+          p.x = pump2.x - 18;
+          p.y = ch1.y + ch1.height * 0.5;
+        }
+      } else if (p.currentNode === "pump2-to-cistern") {
+        p.movementState = "flowing";
+        p.progress += dt * 0.75;
+        p.x = ch2.x + ch2.width * Math.min(1, p.progress);
+        p.y = ch2.y + ch2.height * 0.5;
+        if (p.progress >= 1) {
+          p.currentNode = "cistern";
+          p.progress = 0;
+          p.movementState = "delivered";
+          state.deliveredCount += 1;
+        }
+      } else if (p.currentNode === "cistern") {
+        p.movementState = "delivered";
+        p.progress += dt * 1.2;
+        p.x = cistern.x + 24 + p.progress * 80;
+        p.y = cistern.y + cistern.height * 0.5;
+        if (p.progress >= 1) {
+          state.parcels.splice(i, 1);
+        }
       }
     }
   }
@@ -568,6 +684,33 @@
     ctx.restore();
   }
 
+  function drawParcels(elapsed) {
+    for (const p of state.parcels) {
+      const bob = Math.sin(elapsed * 6 + p.x * 0.05) * 2;
+      const py = p.y + bob;
+
+      ctx.save();
+      ctx.fillStyle =
+        p.movementState === "waiting"
+          ? "rgba(255, 196, 107, 0.35)"
+          : "rgba(116, 226, 255, 0.35)";
+      ctx.beginPath();
+      ctx.arc(p.x, py, p.radius + 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = p.movementState === "waiting" ? "#ffd27d" : "#7ee8ff";
+      ctx.beginPath();
+      ctx.arc(p.x, py, p.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
+      ctx.beginPath();
+      ctx.arc(p.x - 2.5, py - 2.5, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   function drawPumpNodes() {
     for (let i = 0; i < state.pumpNodes.length; i++) {
       const node = state.pumpNodes[i];
@@ -780,6 +923,7 @@
     drawKilnHearth(ambientTime);
     drawWaterChannels(ambientTime);
     drawCopperPipeNetwork();
+    drawParcels(ambientTime);
     drawPumpNodes();
     drawTerracottaWalls();
     drawChamberVignette();
