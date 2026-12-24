@@ -142,6 +142,7 @@
     running: false,
     selectedNodeIndex: 0,
     parcels: [],
+    splashes: [],
     parcelSpawnTimer: 0,
     deliveredCount: 0,
     cisternFill: 0,
@@ -196,6 +197,7 @@
     state.playTime = 0;
     state.selectedNodeIndex = 0;
     state.parcels = [];
+    state.splashes = [];
     state.parcelSpawnTimer = 0.6;
     state.deliveredCount = 0;
     state.cisternFill = 0;
@@ -424,6 +426,7 @@
 
     const level = getActiveLevel();
     updateParcels(dt);
+    updateSplashes(dt);
 
     if (level.thermalCracksEnabled) {
       updateThermalCracks(dt);
@@ -465,6 +468,50 @@
     return (px - projX) ** 2 + (py - projY) ** 2;
   }
 
+  function spawnSplash(x, y, color, count = 6) {
+    for (let i = 0; i < count; i++) {
+      const a = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const speed = 45 + Math.random() * 65;
+      state.splashes.push({
+        x,
+        y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed - 25,
+        life: 0.45,
+        maxLife: 0.45,
+        color,
+        radius: 2 + Math.random() * 2,
+      });
+    }
+  }
+
+  function updateSplashes(dt) {
+    for (let i = state.splashes.length - 1; i >= 0; i--) {
+      const s = state.splashes[i];
+      s.life -= dt;
+      if (s.life <= 0) {
+        state.splashes.splice(i, 1);
+        continue;
+      }
+      s.vy += 180 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+    }
+  }
+
+  function drawSplashes() {
+    for (const s of state.splashes) {
+      const alpha = Math.max(0, s.life / s.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   function spawnParcel() {
     const ch = getActiveLevel().chamber.channels[0];
     state.parcels.push({
@@ -499,6 +546,7 @@
           return pointToSegmentDistSq(p.x, p.y, crack.x1, crack.y1, crack.x2, crack.y2) <= r * r;
         });
         if (hitCrack) {
+          spawnSplash(p.x, p.y, "#ff9e5e", 7);
           state.parcels.splice(i, 1);
           if (level.pressureEnabled) {
             state.pressure = Math.min(100, state.pressure + 6);
@@ -547,6 +595,7 @@
           p.currentNode = "cistern";
           p.movementState = "delivered";
           state.deliveredCount += 1;
+          spawnSplash(p.x, p.y, "#7ee8ff", 8);
           if (level.pressureEnabled) {
             state.pressure = Math.max(0, state.pressure - 8);
           }
@@ -1303,6 +1352,7 @@
     drawWaterChannels(ambientTime);
     drawCopperPipeNetwork();
     drawParcels(ambientTime);
+    drawSplashes();
     drawThermalCracks(ambientTime);
     drawPumpNodes();
     drawTerracottaWalls();
