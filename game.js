@@ -4,6 +4,14 @@
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
 
+  const GAME_STATES = Object.freeze({
+    TITLE: "title",
+    PLAYING: "playing",
+    PAUSED: "paused",
+    VICTORY: "victory",
+    DEFEAT: "defeat",
+  });
+
   // Logical chamber dimensions so the entire playable chamber fits on one screen
   const WORLD = {
     width: 1280,
@@ -12,6 +20,7 @@
   };
 
   const state = {
+    gameState: GAME_STATES.TITLE,
     width: 0,
     height: 0,
     dpr: 1,
@@ -19,9 +28,31 @@
     offsetX: 0,
     offsetY: 0,
     lastTime: 0,
-    elapsed: 0,
+    ambientTime: 0,
+    playTime: 0,
     running: false,
   };
+
+  function resetGameplay() {
+    state.playTime = 0;
+  }
+
+  function setGameState(nextState) {
+    if (!Object.values(GAME_STATES).includes(nextState)) return;
+    if (state.gameState === nextState) return;
+
+    const prevState = state.gameState;
+    state.gameState = nextState;
+
+    if (
+      nextState === GAME_STATES.PLAYING &&
+      (prevState === GAME_STATES.TITLE ||
+        prevState === GAME_STATES.VICTORY ||
+        prevState === GAME_STATES.DEFEAT)
+    ) {
+      resetGameplay();
+    }
+  }
 
   function resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -44,8 +75,74 @@
     state.offsetY = (height - WORLD.height * state.scale) * 0.5;
   }
 
+  function handleKeyDown(e) {
+    const key = e.key.toLowerCase();
+
+    if (state.gameState === GAME_STATES.TITLE) {
+      if (key === "enter" || key === " ") {
+        e.preventDefault();
+        setGameState(GAME_STATES.PLAYING);
+      }
+      return;
+    }
+
+    if (state.gameState === GAME_STATES.PLAYING) {
+      if (key === "p" || key === "escape") {
+        e.preventDefault();
+        setGameState(GAME_STATES.PAUSED);
+      }
+      return;
+    }
+
+    if (state.gameState === GAME_STATES.PAUSED) {
+      if (key === "p" || key === "escape" || key === " ") {
+        e.preventDefault();
+        setGameState(GAME_STATES.PLAYING);
+      } else if (key === "r") {
+        e.preventDefault();
+        resetGameplay();
+        setGameState(GAME_STATES.PLAYING);
+      }
+      return;
+    }
+
+    if (
+      state.gameState === GAME_STATES.VICTORY ||
+      state.gameState === GAME_STATES.DEFEAT
+    ) {
+      if (key === "enter" || key === " " || key === "r") {
+        e.preventDefault();
+        setGameState(GAME_STATES.PLAYING);
+      } else if (key === "escape") {
+        e.preventDefault();
+        setGameState(GAME_STATES.TITLE);
+      }
+    }
+  }
+
+  function handlePointerDown() {
+    if (state.gameState === GAME_STATES.TITLE) {
+      setGameState(GAME_STATES.PLAYING);
+    } else if (
+      state.gameState === GAME_STATES.VICTORY ||
+      state.gameState === GAME_STATES.DEFEAT
+    ) {
+      setGameState(GAME_STATES.PLAYING);
+    }
+  }
+
+  function updateGameplay(dt) {
+    state.playTime += dt;
+  }
+
   function update(dt) {
-    state.elapsed += dt;
+    // Only advance gameplay when actively playing; freeze when paused or finished
+    if (state.gameState === GAME_STATES.PLAYING) {
+      state.ambientTime += dt;
+      updateGameplay(dt);
+    } else if (state.gameState === GAME_STATES.TITLE) {
+      state.ambientTime += dt;
+    }
   }
 
   function drawCeramicTiles() {
@@ -54,11 +151,9 @@
     const innerH = WORLD.height - pad * 2;
     const tileSize = 48;
 
-    // Base chamber floor/backplate
     ctx.fillStyle = "#261d18";
     ctx.fillRect(pad, pad, innerW, innerH);
 
-    // Glazed ceramic tile grid
     for (let y = pad; y < pad + innerH; y += tileSize) {
       for (let x = pad; x < pad + innerW; x += tileSize) {
         const w = Math.min(tileSize, pad + innerW - x);
@@ -68,7 +163,6 @@
         ctx.fillStyle = checker ? "#2e241f" : "#29201b";
         ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
 
-        // Subtle ceramic glaze highlight on top-left edge
         ctx.fillStyle = "rgba(255, 224, 194, 0.04)";
         ctx.fillRect(x + 2, y + 2, w - 4, 3);
       }
@@ -80,14 +174,12 @@
     const w = WORLD.width;
     const h = WORLD.height;
 
-    // Outer terracotta frame
     ctx.fillStyle = "#9c4a2d";
-    ctx.fillRect(0, 0, w, t); // Top
-    ctx.fillRect(0, h - t, w, t); // Bottom
-    ctx.fillRect(0, t, t, h - t * 2); // Left
-    ctx.fillRect(w - t, t, t, h - t * 2); // Right
+    ctx.fillRect(0, 0, w, t);
+    ctx.fillRect(0, h - t, w, t);
+    ctx.fillRect(0, t, t, h - t * 2);
+    ctx.fillRect(w - t, t, t, h - t * 2);
 
-    // Brick courses along top & bottom walls
     const brickW = 64;
     const brickH = t / 2;
     ctx.strokeStyle = "#5c2716";
@@ -96,19 +188,16 @@
     for (let row = 0; row < 2; row++) {
       const offset = row % 2 === 0 ? 0 : brickW / 2;
       for (let x = -offset; x < w; x += brickW) {
-        // Top wall brick
         ctx.fillStyle = (Math.floor(x / brickW) + row) % 2 === 0 ? "#a95233" : "#934328";
         ctx.fillRect(x + 1, row * brickH + 1, brickW - 2, brickH - 2);
         ctx.strokeRect(x, row * brickH, brickW, brickH);
 
-        // Bottom wall brick
         ctx.fillStyle = (Math.floor(x / brickW) + row) % 2 === 0 ? "#934328" : "#a95233";
         ctx.fillRect(x + 1, h - t + row * brickH + 1, brickW - 2, brickH - 2);
         ctx.strokeRect(x, h - t + row * brickH, brickW, brickH);
       }
     }
 
-    // Brick courses along left & right walls
     const sideBrickH = 56;
     const sideBrickW = t / 2;
     for (let col = 0; col < 2; col++) {
@@ -124,7 +213,6 @@
       }
     }
 
-    // Inner bevel shadow
     ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
     ctx.lineWidth = 4;
     ctx.strokeRect(t, t, w - t * 2, h - t * 2);
@@ -135,7 +223,6 @@
     const cy = 220;
     const flicker = Math.sin(elapsed * 5.2) * 0.04 + Math.cos(elapsed * 8.7) * 0.03;
 
-    // Warm radial kiln glow
     const glow = ctx.createRadialGradient(cx, cy, 18, cx, cy, 340);
     glow.addColorStop(0, `rgba(255, 168, 76, ${0.42 + flicker})`);
     glow.addColorStop(0.45, `rgba(224, 98, 36, ${0.18 + flicker * 0.5})`);
@@ -143,7 +230,6 @@
     ctx.fillStyle = glow;
     ctx.fillRect(WORLD.wallThickness, WORLD.wallThickness, 620, 480);
 
-    // Kiln brick arch
     ctx.fillStyle = "#4d281c";
     ctx.beginPath();
     ctx.arc(cx, cy + 20, 74, Math.PI, 0);
@@ -152,7 +238,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // Inner glowing kiln mouth
     const fireGrad = ctx.createRadialGradient(cx, cy + 40, 8, cx, cy + 40, 58);
     fireGrad.addColorStop(0, "#fff2b2");
     fireGrad.addColorStop(0.45, "#ff8c2b");
@@ -166,7 +251,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // Hearth sill
     ctx.fillStyle = "#6e3826";
     ctx.fillRect(cx - 86, cy + 80, 172, 16);
   }
@@ -186,7 +270,6 @@
       ctx.fillStyle = grad;
       ctx.fillRect(x1, y1 - radius, len, radius * 2);
 
-      // Pipe flanges
       ctx.fillStyle = "#9b522c";
       ctx.fillRect(x1 + 12, y1 - radius - 4, 10, radius * 2 + 8);
       ctx.fillRect(x2 - 22, y1 - radius - 4, 10, radius * 2 + 8);
@@ -201,7 +284,6 @@
       ctx.fillStyle = grad;
       ctx.fillRect(x1 - radius, y1, radius * 2, len);
 
-      // Pipe flanges
       ctx.fillStyle = "#9b522c";
       ctx.fillRect(x1 - radius - 4, y1 + 12, radius * 2 + 8, 10);
       ctx.fillRect(x1 - radius - 4, y2 - 22, radius * 2 + 8, 10);
@@ -211,13 +293,10 @@
   }
 
   function drawCopperPipeNetwork() {
-    // Upper supply pipe
     drawCopperPipe(110, 112, 1170, 112, 12);
-    // Vertical drop pipes
     drawCopperPipe(540, 112, 540, 390, 12);
     drawCopperPipe(980, 112, 980, 500, 12);
 
-    // Copper elbow joints
     const joints = [
       [540, 112],
       [980, 112],
@@ -234,20 +313,17 @@
   }
 
   function drawWaterChannels(elapsed) {
-    // Lower horizontal water channel + right basin
     const channelY = 510;
     const channelH = 74;
     const channelX = 110;
     const channelW = 1060;
 
-    // Stone/ceramic channel trough
     ctx.fillStyle = "#191513";
     ctx.fillRect(channelX - 8, channelY - 8, channelW + 16, channelH + 16);
     ctx.strokeStyle = "#5e4a3e";
     ctx.lineWidth = 4;
     ctx.strokeRect(channelX - 8, channelY - 8, channelW + 16, channelH + 16);
 
-    // Water body gradient
     const waterGrad = ctx.createLinearGradient(0, channelY, 0, channelY + channelH);
     waterGrad.addColorStop(0, "#2f8ca3");
     waterGrad.addColorStop(0.5, "#1f687d");
@@ -255,7 +331,6 @@
     ctx.fillStyle = waterGrad;
     ctx.fillRect(channelX, channelY, channelW, channelH);
 
-    // Animated water ripples
     ctx.save();
     ctx.beginPath();
     ctx.rect(channelX, channelY, channelW, channelH);
@@ -287,8 +362,83 @@
     ctx.fillRect(0, 0, WORLD.width, WORLD.height);
   }
 
+  function drawOverlayCard(title, subtitle, hint, accentColor) {
+    ctx.save();
+    ctx.fillStyle = "rgba(16, 12, 10, 0.68)";
+    ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+
+    const cardW = 540;
+    const cardH = 220;
+    const cardX = (WORLD.width - cardW) * 0.5;
+    const cardY = (WORLD.height - cardH) * 0.5;
+
+    ctx.fillStyle = "#231a15";
+    ctx.fillRect(cardX, cardY, cardW, cardH);
+
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(cardX, cardY, cardW, cardH);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    ctx.fillStyle = "#f4ece1";
+    ctx.font = "700 36px system-ui, -apple-system, sans-serif";
+    ctx.fillText(title, WORLD.width * 0.5, cardY + 68);
+
+    ctx.fillStyle = "#d1c2b3";
+    ctx.font = "18px system-ui, -apple-system, sans-serif";
+    ctx.fillText(subtitle, WORLD.width * 0.5, cardY + 118);
+
+    ctx.fillStyle = accentColor;
+    ctx.font = "600 15px system-ui, -apple-system, sans-serif";
+    ctx.fillText(hint, WORLD.width * 0.5, cardY + 168);
+
+    ctx.restore();
+  }
+
+  function drawStateOverlay() {
+    switch (state.gameState) {
+      case GAME_STATES.TITLE:
+        drawOverlayCard(
+          "Kiln-Glaze Archimedes",
+          "Master the kiln, copper pipes, and water channels",
+          "Press Enter, Space, or Click to Start",
+          "#e88a44"
+        );
+        break;
+      case GAME_STATES.PAUSED:
+        drawOverlayCard(
+          "Paused",
+          "The kiln chamber is held steady",
+          "Press P or Esc to Resume  •  Press R to Restart",
+          "#e88a44"
+        );
+        break;
+      case GAME_STATES.VICTORY:
+        drawOverlayCard(
+          "Glaze Perfected!",
+          `Chamber completed in ${state.playTime.toFixed(1)}s`,
+          "Press Enter or Click to Play Again  •  Esc for Title",
+          "#63c78a"
+        );
+        break;
+      case GAME_STATES.DEFEAT:
+        drawOverlayCard(
+          "Kiln Ruined",
+          "The glaze cracked under pressure",
+          "Press Enter or Click to Retry  •  Esc for Title",
+          "#e05a47"
+        );
+        break;
+      case GAME_STATES.PLAYING:
+      default:
+        break;
+    }
+  }
+
   function render() {
-    const { width, height, dpr, scale, offsetX, offsetY, elapsed } = state;
+    const { width, height, dpr, scale, offsetX, offsetY, ambientTime } = state;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = "#120e0c";
@@ -299,11 +449,12 @@
     ctx.scale(scale, scale);
 
     drawCeramicTiles();
-    drawKilnHearth(elapsed);
-    drawWaterChannels(elapsed);
+    drawKilnHearth(ambientTime);
+    drawWaterChannels(ambientTime);
     drawCopperPipeNetwork();
     drawTerracottaWalls();
     drawChamberVignette();
+    drawStateOverlay();
 
     ctx.restore();
   }
@@ -327,6 +478,8 @@
   function init() {
     resizeCanvas();
     window.addEventListener("resize", resizeCanvas);
+    window.addEventListener("keydown", handleKeyDown);
+    canvas.addEventListener("pointerdown", handlePointerDown);
 
     state.running = true;
     requestAnimationFrame(gameLoop);
