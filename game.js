@@ -22,6 +22,25 @@
     return node.orientation === node.targetOrientation;
   }
 
+  function circleRectOverlap(cx, cy, r, rect) {
+    const closestX = Math.max(rect.left, Math.min(cx, rect.right));
+    const closestY = Math.max(rect.top, Math.min(cy, rect.bottom));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy <= r * r;
+  }
+
+  function circleCircleOverlap(x1, y1, r1, x2, y2, r2) {
+    const dx = x1 - x2;
+    const dy = y1 - y2;
+    const rad = r1 + r2;
+    return dx * dx + dy * dy <= rad * rad;
+  }
+
+  function hitsSolidWall(cx, cy, r) {
+    return CHAMBER.colliders.some((wall) => circleRectOverlap(cx, cy, r, wall));
+  }
+
   // Logical chamber dimensions so the entire playable chamber fits on one screen
   const WORLD = {
     width: 1280,
@@ -347,15 +366,28 @@
     const ch2 = CHAMBER.channels[2];
     const cistern = CHAMBER.cistern;
 
+    const pump1Intake = { x: pump1.x - 16, y: ch0.y + ch0.height * 0.5, r: 16 };
+    const pump2Intake = { x: pump2.x - 16, y: ch1.y + ch1.height * 0.5, r: 16 };
+
     for (let i = state.parcels.length - 1; i >= 0; i--) {
       const p = state.parcels[i];
 
       if (p.currentNode === "lower-to-pump1") {
         p.movementState = "flowing";
-        p.progress += dt * 0.75;
-        p.x = ch0.x + ch0.width * Math.min(1, p.progress);
-        p.y = ch0.y + ch0.height * 0.5;
-        if (p.progress >= 1) {
+        const nextProgress = p.progress + dt * 0.75;
+        const nextX = ch0.x + ch0.width * Math.min(1, nextProgress);
+        const nextY = ch0.y + ch0.height * 0.5;
+
+        if (!hitsSolidWall(nextX, nextY, p.radius)) {
+          p.progress = nextProgress;
+          p.x = nextX;
+          p.y = nextY;
+        }
+
+        if (
+          p.progress >= 1 ||
+          circleCircleOverlap(p.x, p.y, p.radius, pump1Intake.x, pump1Intake.y, pump1Intake.r)
+        ) {
           p.currentNode = "pump1";
           p.progress = 0;
         }
@@ -374,16 +406,27 @@
             p.progress = 0;
           }
         } else {
+          // Blocked by disconnected/misaligned pump outlet
           p.movementState = "waiting";
-          p.x = pump1.x - 18;
-          p.y = ch0.y + ch0.height * 0.5;
+          p.x = pump1Intake.x;
+          p.y = pump1Intake.y;
         }
       } else if (p.currentNode === "pump1-to-pump2") {
         p.movementState = "flowing";
-        p.progress += dt * 0.55;
-        p.x = ch1.x + ch1.width * Math.min(1, p.progress);
-        p.y = ch1.y + ch1.height * 0.5;
-        if (p.progress >= 1) {
+        const nextProgress = p.progress + dt * 0.55;
+        const nextX = ch1.x + ch1.width * Math.min(1, nextProgress);
+        const nextY = ch1.y + ch1.height * 0.5;
+
+        if (!hitsSolidWall(nextX, nextY, p.radius)) {
+          p.progress = nextProgress;
+          p.x = nextX;
+          p.y = nextY;
+        }
+
+        if (
+          p.progress >= 1 ||
+          circleCircleOverlap(p.x, p.y, p.radius, pump2Intake.x, pump2Intake.y, pump2Intake.r)
+        ) {
           p.currentNode = "pump2";
           p.progress = 0;
         }
@@ -402,16 +445,27 @@
             p.progress = 0;
           }
         } else {
+          // Blocked by disconnected/misaligned pump outlet
           p.movementState = "waiting";
-          p.x = pump2.x - 18;
-          p.y = ch1.y + ch1.height * 0.5;
+          p.x = pump2Intake.x;
+          p.y = pump2Intake.y;
         }
       } else if (p.currentNode === "pump2-to-cistern") {
         p.movementState = "flowing";
-        p.progress += dt * 0.75;
-        p.x = ch2.x + ch2.width * Math.min(1, p.progress);
-        p.y = ch2.y + ch2.height * 0.5;
-        if (p.progress >= 1) {
+        const nextProgress = p.progress + dt * 0.75;
+        const nextX = ch2.x + ch2.width * Math.min(1, nextProgress);
+        const nextY = ch2.y + ch2.height * 0.5;
+
+        if (!hitsSolidWall(nextX, nextY, p.radius)) {
+          p.progress = nextProgress;
+          p.x = nextX;
+          p.y = nextY;
+        }
+
+        if (
+          p.progress >= 1 ||
+          circleRectOverlap(p.x, p.y, p.radius, cistern.bounds)
+        ) {
           p.currentNode = "cistern";
           p.progress = 0;
           p.movementState = "delivered";
