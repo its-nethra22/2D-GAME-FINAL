@@ -122,6 +122,14 @@
     parcelSpawnTimer: 0,
     deliveredCount: 0,
     cisternFill: 0,
+    spotlight: {
+      x: 640,
+      y: 360,
+      angle: 0,
+      speed: 0.45,
+      spread: Math.PI / 3.2,
+      range: 760,
+    },
     thermalCracks: [
       {
         id: "crack-1",
@@ -376,6 +384,10 @@
 
     if (LEVEL_1.thermalCracksEnabled) {
       updateThermalCracks(dt);
+    }
+
+    if (LEVEL_1.spotlightEnabled) {
+      state.spotlight.angle += state.spotlight.speed * dt;
     }
 
     const targetFill = Math.min(1, state.deliveredCount / LEVEL_1.targetDeliveries);
@@ -1102,6 +1114,28 @@
     ctx.restore();
   }
 
+  function drawSpotlightMask() {
+    if (!LEVEL_1.spotlightEnabled || state.gameState !== GAME_STATES.PLAYING) return;
+
+    const { x, y, angle, spread, range } = state.spotlight;
+    const startA = angle - spread * 0.5;
+    const endA = angle + spread * 0.5;
+
+    ctx.save();
+    // Clip to everything OUTSIDE the spotlight cone using evenodd rule
+    ctx.beginPath();
+    ctx.rect(0, 0, WORLD.width, WORLD.height);
+    ctx.moveTo(x, y);
+    ctx.arc(x, y, range, startA, endA);
+    ctx.closePath();
+    ctx.clip("evenodd");
+
+    // Preserve enough ambient lighting for basic navigation
+    ctx.fillStyle = "rgba(8, 6, 5, 0.72)";
+    ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+    ctx.restore();
+  }
+
   function drawChamberVignette() {
     const cx = WORLD.width / 2;
     const cy = WORLD.height / 2;
@@ -1207,6 +1241,7 @@
     drawPumpNodes();
     drawTerracottaWalls();
     drawChamberVignette();
+    drawSpotlightMask();
     drawHUD();
     drawStateOverlay();
 
