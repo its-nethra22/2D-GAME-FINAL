@@ -117,6 +117,53 @@
         { id: 3, x: 880, y: 254, radius: 34, orientation: 2, targetOrientation: 0 },
       ],
     },
+    {
+      id: 3,
+      name: "Level 3 — Twin Cisterns",
+      thermalCracksEnabled: true,
+      spotlightEnabled: false,
+      pressureEnabled: true,
+      targetDeliveries: 6, // 3 per cistern
+      chamber: {
+        reservoir: {
+          x: 520,
+          y: 535,
+          width: 240,
+          height: 95,
+          bounds: { left: 520, top: 535, right: 760, bottom: 630 },
+        },
+        channels: [
+          { id: "ch-feed", x: 590, y: 470, width: 100, height: 38, bounds: { left: 590, top: 470, right: 690, bottom: 508 } },
+          { id: "ch-left", x: 340, y: 350, width: 260, height: 38, bounds: { left: 340, top: 350, right: 600, bottom: 388 } },
+          { id: "ch-right", x: 680, y: 350, width: 260, height: 38, bounds: { left: 680, top: 350, right: 940, bottom: 388 } },
+          { id: "ch-left-top", x: 240, y: 175, width: 100, height: 38, bounds: { left: 240, top: 175, right: 340, bottom: 213 } },
+          { id: "ch-right-top", x: 940, y: 175, width: 100, height: 38, bounds: { left: 940, top: 175, right: 1040, bottom: 213 } },
+        ],
+        cisterns: [
+          {
+            id: "left",
+            x: 90,
+            y: 120,
+            width: 150,
+            height: 115,
+            bounds: { left: 90, top: 120, right: 240, bottom: 235 },
+          },
+          {
+            id: "right",
+            x: 1040,
+            y: 120,
+            width: 150,
+            height: 115,
+            bounds: { left: 1040, top: 120, right: 1190, bottom: 235 },
+          },
+        ],
+      },
+      pumps: [
+        { id: 1, x: 640, y: 425, radius: 34, orientation: 1, targetOrientation: 3 },
+        { id: 2, x: 340, y: 270, radius: 34, orientation: 1, targetOrientation: 2 },
+        { id: 3, x: 940, y: 270, radius: 34, orientation: 2, targetOrientation: 0 },
+      ],
+    },
   ];
 
   const CHAMBER_COLLIDERS = [
@@ -820,9 +867,10 @@
 
   function drawWaterChannels(elapsed) {
     const level = getActiveLevel();
-    const { reservoir, channels, cistern } = level.chamber;
+    const { reservoir, channels } = level.chamber;
+    const cisternList = level.chamber.cisterns || [level.chamber.cistern];
 
-    const basins = [reservoir, ...channels, cistern];
+    const basins = [reservoir, ...channels, ...cisternList];
     for (const b of basins) {
       ctx.fillStyle = "#191513";
       ctx.fillRect(b.x - 6, b.y - 6, b.width + 12, b.height + 12);
@@ -832,11 +880,20 @@
     }
 
     const flowReached = new Set(["reservoir", channels[0].id]);
-    for (let i = 0; i < state.pumpNodes.length; i++) {
-      if (state.pumpNodes[i].aligned) {
-        if (channels[i + 1]) flowReached.add(channels[i + 1].id);
-      } else {
-        break;
+    if (level.id === 3) {
+      if (state.pumpNodes[0]?.aligned) {
+        flowReached.add("ch-left");
+        flowReached.add("ch-right");
+        if (state.pumpNodes[1]?.aligned) flowReached.add("ch-left-top");
+        if (state.pumpNodes[2]?.aligned) flowReached.add("ch-right-top");
+      }
+    } else {
+      for (let i = 0; i < state.pumpNodes.length; i++) {
+        if (state.pumpNodes[i].aligned) {
+          if (channels[i + 1]) flowReached.add(channels[i + 1].id);
+        } else {
+          break;
+        }
       }
     }
 
@@ -844,11 +901,11 @@
     const namedBasins = [
       { key: "reservoir", b: reservoir },
       ...channels.map((c) => ({ key: c.id, b: c })),
-      { key: "cistern", b: cistern },
+      ...cisternList.map((c, idx) => ({ key: `cistern-${idx}`, isCistern: true, b: c })),
     ];
 
-    for (const { key, b } of namedBasins) {
-      if (key === "cistern") {
+    for (const { key, isCistern, b } of namedBasins) {
+      if (isCistern) {
         ctx.fillStyle = "#1d1714";
         ctx.fillRect(b.x, b.y, b.width, b.height);
 
@@ -923,13 +980,15 @@
       ctx.restore();
     }
 
-    // Labels for reservoir & cistern
+    // Labels for reservoir & cistern(s)
     ctx.save();
     ctx.fillStyle = "rgba(244, 236, 225, 0.72)";
     ctx.font = "600 13px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("LOWER RESERVOIR", reservoir.x + reservoir.width * 0.5, reservoir.y - 14);
-    ctx.fillText("UPPER CISTERN", cistern.x + cistern.width * 0.5, cistern.y - 14);
+    for (const c of cisternList) {
+      ctx.fillText("UPPER CISTERN", c.x + c.width * 0.5, c.y - 14);
+    }
     ctx.restore();
   }
 
@@ -1113,6 +1172,9 @@
 
   function getTutorialHint() {
     const level = getActiveLevel();
+    if (level.id === 3) {
+      return `Level 3: Align all 3 pumps ([1-3], [←/→]) to fill both Upper Cisterns! (${state.deliveredCount}/${level.targetDeliveries})`;
+    }
     if (level.id === 2) {
       return `Align all 3 pumps ([1-3], [←/→]) and avoid thermal cracks! (${state.deliveredCount}/${level.targetDeliveries})`;
     }
@@ -1308,13 +1370,14 @@
         break;
       case GAME_STATES.VICTORY: {
         const hasNext = state.currentLevelIndex < LEVELS.length - 1;
+        const levelNum = state.currentLevelIndex + 1;
         drawOverlayCard(
-          hasNext ? "Level 1 Complete!" : "Game Complete — Kiln Mastered!",
+          hasNext ? `Level ${levelNum} Complete!` : "Game Complete — Kiln Mastered!",
           hasNext
-            ? `Level 2 Unlocked! Completed in ${state.playTime.toFixed(1)}s`
+            ? `Level ${levelNum + 1} Unlocked! Completed in ${state.playTime.toFixed(1)}s`
             : `All chambers completed in ${state.playTime.toFixed(1)}s`,
           hasNext
-            ? "Press Enter or Click for Level 2  •  Esc for Title"
+            ? `Press Enter or Click for Level ${levelNum + 1}  •  Esc for Title`
             : "Press Enter or Click to Play Again  •  Esc for Title",
           "#63c78a",
           true
