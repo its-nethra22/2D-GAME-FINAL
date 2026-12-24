@@ -1416,19 +1416,28 @@
     ctx.textAlign = "left";
     ctx.fillText(level.name, 74, 28);
 
-    // Selected pump & objective (center)
-    ctx.fillStyle = "#ffcc70";
+    // Selected pump, alignment status & objective (center)
+    const alignText = selectedPump
+      ? selectedPump.aligned
+        ? "ALIGNED"
+        : "MISALIGNED"
+      : "-";
+    ctx.fillStyle = selectedPump?.aligned ? "#63c78a" : "#ffcc70";
     ctx.textAlign = "center";
     ctx.fillText(
-      `Selected: Pump ${selectedPump ? selectedPump.id : "-"}   •   Objective: Fill Upper Cistern (${state.deliveredCount}/${level.targetDeliveries})`,
-      WORLD.width * 0.5,
+      `Pump ${selectedPump ? selectedPump.id : "-"} (${alignText})   •   Objective: ${state.deliveredCount}/${level.targetDeliveries}`,
+      WORLD.width * 0.5 - 40,
       28
     );
 
-    // Cistern fill percentage (right)
+    // Cistern fill percentage(s) (right)
+    const cisternText =
+      level.id === 3
+        ? `L: ${Math.min(100, Math.round((state.cisternCounts[0] / (level.targetDeliveries / 2)) * 100))}% | R: ${Math.min(100, Math.round((state.cisternCounts[1] / (level.targetDeliveries / 2)) * 100))}%`
+        : `Cistern: ${pct}%`;
     ctx.fillStyle = pct >= 100 ? "#63c78a" : "#7ee8ff";
     ctx.textAlign = "right";
-    ctx.fillText(`Cistern: ${pct}%`, level.pressureEnabled ? WORLD.width - 210 : WORLD.width - 74, 28);
+    ctx.fillText(cisternText, level.pressureEnabled ? WORLD.width - 210 : WORLD.width - 74, 28);
 
     // Thermal pressure meter (Level 2)
     if (level.pressureEnabled) {
