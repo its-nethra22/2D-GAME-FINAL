@@ -31,10 +31,26 @@
     ambientTime: 0,
     playTime: 0,
     running: false,
+    selectedNodeIndex: 0,
+    keys: {
+      ArrowLeft: false,
+      ArrowRight: false,
+    },
+    pumpNodes: [
+      { id: 1, x: 320, y: 510, radius: 34, angle: 0 },
+      { id: 2, x: 640, y: 510, radius: 34, angle: 0 },
+      { id: 3, x: 980, y: 510, radius: 34, angle: 0 },
+    ],
   };
 
   function resetGameplay() {
     state.playTime = 0;
+    state.selectedNodeIndex = 0;
+    state.keys.ArrowLeft = false;
+    state.keys.ArrowRight = false;
+    for (const node of state.pumpNodes) {
+      node.angle = 0;
+    }
   }
 
   function setGameState(nextState) {
@@ -75,8 +91,26 @@
     state.offsetY = (height - WORLD.height * state.scale) * 0.5;
   }
 
+  function screenToWorld(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    return {
+      x: (sx - state.offsetX) / state.scale,
+      y: (sy - state.offsetY) / state.scale,
+    };
+  }
+
   function handleKeyDown(e) {
     const key = e.key.toLowerCase();
+
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      state.keys[e.key] = true;
+      if (state.gameState === GAME_STATES.PLAYING) {
+        e.preventDefault();
+      }
+      return;
+    }
 
     if (state.gameState === GAME_STATES.TITLE) {
       if (key === "enter" || key === " ") {
@@ -90,6 +124,12 @@
       if (key === "p" || key === "escape") {
         e.preventDefault();
         setGameState(GAME_STATES.PAUSED);
+        return;
+      }
+
+      const num = parseInt(key, 10);
+      if (num >= 1 && num <= state.pumpNodes.length) {
+        state.selectedNodeIndex = num - 1;
       }
       return;
     }
@@ -120,19 +160,53 @@
     }
   }
 
-  function handlePointerDown() {
+  function handleKeyUp(e) {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      state.keys[e.key] = false;
+    }
+  }
+
+  function handlePointerDown(e) {
     if (state.gameState === GAME_STATES.TITLE) {
       setGameState(GAME_STATES.PLAYING);
-    } else if (
+      return;
+    }
+
+    if (
       state.gameState === GAME_STATES.VICTORY ||
       state.gameState === GAME_STATES.DEFEAT
     ) {
       setGameState(GAME_STATES.PLAYING);
+      return;
+    }
+
+    if (state.gameState === GAME_STATES.PLAYING) {
+      const pos = screenToWorld(e.clientX, e.clientY);
+      for (let i = 0; i < state.pumpNodes.length; i++) {
+        const node = state.pumpNodes[i];
+        const dx = pos.x - node.x;
+        const dy = pos.y - node.y;
+        if (dx * dx + dy * dy <= (node.radius + 10) * (node.radius + 10)) {
+          state.selectedNodeIndex = i;
+          break;
+        }
+      }
     }
   }
 
   function updateGameplay(dt) {
     state.playTime += dt;
+
+    const rotSpeed = 2.6;
+    const selected = state.pumpNodes[state.selectedNodeIndex];
+    if (selected) {
+      if (state.keys.ArrowLeft) {
+        selected.angle -= rotSpeed * dt;
+      }
+      if (state.keys.ArrowRight) {
+        selected.angle += rotSpeed * dt;
+      }
+    }
   }
 
   function update(dt) {
@@ -352,6 +426,86 @@
     ctx.restore();
   }
 
+  function drawPumpNodes() {
+    for (let i = 0; i < state.pumpNodes.length; i++) {
+      const node = state.pumpNodes[i];
+      const isSelected = i === state.selectedNodeIndex;
+
+      ctx.save();
+      ctx.translate(node.x, node.y);
+
+      if (isSelected) {
+        ctx.strokeStyle = "rgba(255, 204, 112, 0.85)";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, node.radius + 9, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Screw-pump housing
+      ctx.fillStyle = isSelected ? "#c97442" : "#8f4b27";
+      ctx.beginPath();
+      ctx.arc(0, 0, node.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#3d1e0f";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Rotating Archimedes screw blades
+      ctx.save();
+      ctx.rotate(node.angle);
+      ctx.strokeStyle = "#f4d1a6";
+      ctx.lineWidth = 4;
+      for (let b = 0; b < 3; b++) {
+        const a = (b * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * (node.radius - 7), Math.sin(a) * (node.radius - 7));
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#f4ece1";
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Node number badge
+      ctx.fillStyle = isSelected ? "#ffcc70" : "#231a15";
+      ctx.beginPath();
+      ctx.arc(0, -node.radius - 16, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = isSelected ? "#1c1410" : "#f4ece1";
+      ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(node.id), 0, -node.radius - 15);
+
+      ctx.restore();
+    }
+  }
+
+  function drawControlHint() {
+    if (state.gameState !== GAME_STATES.PLAYING) return;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(22, 16, 13, 0.78)";
+    ctx.fillRect(WORLD.width * 0.5 - 310, WORLD.height - 46, 620, 32);
+    ctx.strokeStyle = "rgba(232, 138, 68, 0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(WORLD.width * 0.5 - 310, WORLD.height - 46, 620, 32);
+
+    ctx.fillStyle = "#e8d8c8";
+    ctx.font = "500 14px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+      "Click or [1-3] Select Screw-Pump   •   [← / →] Rotate Pump   •   [P] Pause",
+      WORLD.width * 0.5,
+      WORLD.height - 30
+    );
+    ctx.restore();
+  }
+
   function drawChamberVignette() {
     const cx = WORLD.width / 2;
     const cy = WORLD.height / 2;
@@ -452,8 +606,10 @@
     drawKilnHearth(ambientTime);
     drawWaterChannels(ambientTime);
     drawCopperPipeNetwork();
+    drawPumpNodes();
     drawTerracottaWalls();
     drawChamberVignette();
+    drawControlHint();
     drawStateOverlay();
 
     ctx.restore();
@@ -479,6 +635,7 @@
     resizeCanvas();
     window.addEventListener("resize", resizeCanvas);
     window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
     canvas.addEventListener("pointerdown", handlePointerDown);
 
     state.running = true;
