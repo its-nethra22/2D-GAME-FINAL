@@ -124,7 +124,7 @@
       id: 3,
       name: "Level 3 — Twin Cisterns",
       thermalCracksEnabled: true,
-      spotlightEnabled: false,
+      spotlightEnabled: true,
       pressureEnabled: true,
       targetDeliveries: 6, // 3 per cistern
       chamber: {
@@ -1467,19 +1467,33 @@
   }
 
   function drawSpotlightMask() {
-    if (!getActiveLevel().spotlightEnabled || state.gameState !== GAME_STATES.PLAYING) return;
+    const level = getActiveLevel();
+    if (!level.spotlightEnabled || state.gameState !== GAME_STATES.PLAYING) return;
 
     const { x, y, angle, spread, range } = state.spotlight;
-    const startA = angle - spread * 0.5;
-    const endA = angle + spread * 0.5;
 
     ctx.save();
-    // Clip to everything OUTSIDE the spotlight cone using evenodd rule
+    // Clip to everything OUTSIDE the spotlight cone(s) using evenodd rule
     ctx.beginPath();
     ctx.rect(0, 0, WORLD.width, WORLD.height);
-    ctx.moveTo(x, y);
-    ctx.arc(x, y, range, startA, endA);
-    ctx.closePath();
+
+    if (level.id === 3) {
+      // Two rotating spotlight cones for Level 3
+      const cones = [
+        { cx: 420, cy: 360, a: angle, sp: spread * 0.95 },
+        { cx: 860, cy: 360, a: -angle + Math.PI, sp: spread * 0.95 },
+      ];
+      for (const c of cones) {
+        ctx.moveTo(c.cx, c.cy);
+        ctx.arc(c.cx, c.cy, range, c.a - c.sp * 0.5, c.a + c.sp * 0.5);
+        ctx.closePath();
+      }
+    } else {
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, range, angle - spread * 0.5, angle + spread * 0.5);
+      ctx.closePath();
+    }
+
     ctx.clip("evenodd");
 
     // Preserve enough ambient lighting for basic navigation
