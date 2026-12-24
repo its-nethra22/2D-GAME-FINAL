@@ -48,6 +48,13 @@
     wallThickness: 56,
   };
 
+  const LEVEL_1 = {
+    name: "Level 1 — Tutorial Chamber",
+    thermalCracksEnabled: false,
+    spotlightEnabled: false,
+    targetDeliveries: 5,
+  };
+
   // Precise chamber geometry and collision boundaries
   const CHAMBER = {
     reservoir: {
@@ -470,6 +477,9 @@
           p.progress = 0;
           p.movementState = "delivered";
           state.deliveredCount += 1;
+          if (state.deliveredCount >= LEVEL_1.targetDeliveries) {
+            setGameState(GAME_STATES.VICTORY);
+          }
         }
       } else if (p.currentNode === "cistern") {
         p.movementState = "delivered";
@@ -855,25 +865,56 @@
     }
   }
 
+  function getTutorialHint() {
+    const pump1 = state.pumpNodes[0];
+    const pump2 = state.pumpNodes[1];
+
+    if (!pump1.aligned) {
+      return state.selectedNodeIndex === 0
+        ? "Step 1: Press [← / →] to rotate Pump 1 until its outlet turns green."
+        : "Step 1: Click Pump 1 or press [1] to select it.";
+    }
+    if (!pump2.aligned) {
+      return state.selectedNodeIndex === 1
+        ? "Step 2: Press [← / →] to rotate Pump 2 until its outlet turns green."
+        : "Step 2: Click Pump 2 or press [2] to select it.";
+    }
+    return `Water is flowing! Deliver ${LEVEL_1.targetDeliveries} parcels to the Upper Cistern (${state.deliveredCount}/${LEVEL_1.targetDeliveries}).`;
+  }
+
   function drawControlHint() {
     if (state.gameState !== GAME_STATES.PLAYING) return;
 
     ctx.save();
-    ctx.fillStyle = "rgba(22, 16, 13, 0.78)";
-    ctx.fillRect(WORLD.width * 0.5 - 310, WORLD.height - 46, 620, 32);
+    // Top-left level & cistern delivery HUD
+    ctx.fillStyle = "rgba(22, 16, 13, 0.82)";
+    ctx.fillRect(72, 68, 310, 40);
+    ctx.strokeStyle = "rgba(232, 138, 68, 0.5)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(72, 68, 310, 40);
+
+    ctx.fillStyle = "#f4ece1";
+    ctx.font = "600 14px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+      `${LEVEL_1.name}  •  Cistern: ${state.deliveredCount}/${LEVEL_1.targetDeliveries}`,
+      86,
+      88
+    );
+
+    // Bottom contextual tutorial hint
+    ctx.fillStyle = "rgba(22, 16, 13, 0.82)";
+    ctx.fillRect(WORLD.width * 0.5 - 350, WORLD.height - 46, 700, 32);
     ctx.strokeStyle = "rgba(232, 138, 68, 0.45)";
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(WORLD.width * 0.5 - 310, WORLD.height - 46, 620, 32);
+    ctx.strokeRect(WORLD.width * 0.5 - 350, WORLD.height - 46, 700, 32);
 
     ctx.fillStyle = "#e8d8c8";
     ctx.font = "500 14px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(
-      "Click or [1-2] Select Screw-Pump   •   [← / →] Rotate Pump   •   [P] Pause",
-      WORLD.width * 0.5,
-      WORLD.height - 30
-    );
+    ctx.fillText(getTutorialHint(), WORLD.width * 0.5, WORLD.height - 30);
     ctx.restore();
   }
 
