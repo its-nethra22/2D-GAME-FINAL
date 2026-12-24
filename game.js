@@ -963,7 +963,6 @@
           ctx.restore();
         }
 
-        const pct = Math.round((state.deliveredCount / level.targetDeliveries) * 100);
         ctx.fillStyle = "#f4ece1";
         ctx.font = "700 16px system-ui, -apple-system, sans-serif";
         ctx.textAlign = "center";
