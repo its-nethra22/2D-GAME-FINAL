@@ -121,6 +121,7 @@
     parcels: [],
     parcelSpawnTimer: 0,
     deliveredCount: 0,
+    cisternFill: 0,
     keys: {
       ArrowLeft: false,
       ArrowRight: false,
@@ -163,6 +164,7 @@
     state.parcels = [];
     state.parcelSpawnTimer = 0.6;
     state.deliveredCount = 0;
+    state.cisternFill = 0;
     state.keys.ArrowLeft = false;
     state.keys.ArrowRight = false;
     const initialOrientations = [1, 2];
@@ -345,6 +347,9 @@
     }
 
     updateParcels(dt);
+
+    const targetFill = Math.min(1, state.deliveredCount / LEVEL_1.targetDeliveries);
+    state.cisternFill += (targetFill - state.cisternFill) * Math.min(1, dt * 4);
   }
 
   function spawnParcel() {
@@ -703,6 +708,49 @@
     ];
 
     for (const { key, b } of namedBasins) {
+      if (key === "cistern") {
+        // Draw empty cistern background first
+        ctx.fillStyle = "#1d1714";
+        ctx.fillRect(b.x, b.y, b.width, b.height);
+
+        const fillH = b.height * state.cisternFill;
+        if (fillH > 1) {
+          const surfaceY = b.y + b.height - fillH;
+          const waterGrad = ctx.createLinearGradient(0, surfaceY, 0, b.y + b.height);
+          waterGrad.addColorStop(0, "#38a3bd");
+          waterGrad.addColorStop(0.5, "#1f687d");
+          waterGrad.addColorStop(1, "#144657");
+          ctx.fillStyle = waterGrad;
+          ctx.fillRect(b.x, surfaceY, b.width, fillH);
+
+          // Animated water surface wave
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(b.x, b.y, b.width, b.height);
+          ctx.clip();
+
+          ctx.strokeStyle = "rgba(205, 246, 255, 0.7)";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          for (let x = b.x; x <= b.x + b.width; x += 10) {
+            const wy = surfaceY + Math.sin((x + waveSpeed) * 0.045) * 2.5;
+            if (x === b.x) ctx.moveTo(x, wy);
+            else ctx.lineTo(x, wy);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Cistern fill percentage label
+        const pct = Math.round((state.deliveredCount / LEVEL_1.targetDeliveries) * 100);
+        ctx.fillStyle = "#f4ece1";
+        ctx.font = "700 16px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${pct}%`, b.x + b.width * 0.5, b.y + b.height * 0.5);
+        continue;
+      }
+
       const hasWater = flowReached.has(key);
       if (!hasWater) {
         ctx.fillStyle = "#1d1714";
