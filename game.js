@@ -12,6 +12,16 @@
     DEFEAT: "defeat",
   });
 
+  const ORIENTATIONS = 4; // 0: Right, 1: Down, 2: Left, 3: Up
+
+  function orientationToAngle(orientation) {
+    return (orientation * Math.PI) / 2;
+  }
+
+  function isNodeAligned(node) {
+    return node.orientation === node.targetOrientation;
+  }
+
   // Logical chamber dimensions so the entire playable chamber fits on one screen
   const WORLD = {
     width: 1280,
@@ -92,10 +102,13 @@
         x: 500,
         y: 484,
         radius: 36,
-        angle: 0,
-        rotationSpeed: 3.2,
+        orientation: 1,
+        targetOrientation: 0,
+        angle: orientationToAngle(1),
+        rotationSpeed: 10,
         direction: 0,
         active: false,
+        aligned: false,
         connects: ["lower-to-pump1", "pump1-to-pump2"],
       },
       {
@@ -103,10 +116,13 @@
         x: 790,
         y: 314,
         radius: 36,
-        angle: 0,
-        rotationSpeed: 3.2,
+        orientation: 2,
+        targetOrientation: 0,
+        angle: orientationToAngle(2),
+        rotationSpeed: 10,
         direction: 0,
         active: false,
+        aligned: false,
         connects: ["pump1-to-pump2", "pump2-to-cistern"],
       },
     ],
@@ -117,11 +133,14 @@
     state.selectedNodeIndex = 0;
     state.keys.ArrowLeft = false;
     state.keys.ArrowRight = false;
-    for (const node of state.pumpNodes) {
-      node.angle = 0;
+    const initialOrientations = [1, 2];
+    state.pumpNodes.forEach((node, idx) => {
+      node.orientation = initialOrientations[idx] ?? 1;
+      node.angle = orientationToAngle(node.orientation);
       node.direction = 0;
       node.active = false;
-    }
+      node.aligned = isNodeAligned(node);
+    });
   }
 
   function setGameState(nextState) {
@@ -179,6 +198,14 @@
       state.keys[e.key] = true;
       if (state.gameState === GAME_STATES.PLAYING) {
         e.preventDefault();
+        const selected = state.pumpNodes[state.selectedNodeIndex];
+        if (selected) {
+          const step = e.key === "ArrowRight" ? 1 : -1;
+          selected.orientation = (selected.orientation + step + ORIENTATIONS) % ORIENTATIONS;
+          selected.direction = step;
+          selected.active = true;
+          selected.aligned = isNodeAligned(selected);
+        }
       }
       return;
     }
@@ -268,26 +295,20 @@
   function updateGameplay(dt) {
     state.playTime += dt;
 
-    for (let i = 0; i < state.pumpNodes.length; i++) {
-      const node = state.pumpNodes[i];
-      if (i === state.selectedNodeIndex) {
-        if (state.keys.ArrowLeft && !state.keys.ArrowRight) {
-          node.direction = -1;
-          node.active = true;
-        } else if (state.keys.ArrowRight && !state.keys.ArrowLeft) {
-          node.direction = 1;
-          node.active = true;
-        } else {
-          node.direction = 0;
-          node.active = false;
-        }
-      } else {
-        node.direction = 0;
-        node.active = false;
-      }
+    for (const node of state.pumpNodes) {
+      node.aligned = isNodeAligned(node);
+      const targetAngle = orientationToAngle(node.orientation);
+      let diff = targetAngle - node.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
 
-      if (node.active && node.direction !== 0) {
-        node.angle += node.direction * node.rotationSpeed * dt;
+      if (Math.abs(diff) < 0.01) {
+        node.angle = targetAngle;
+        node.active = false;
+        node.direction = 0;
+      } else {
+        node.angle += diff * Math.min(1, node.rotationSpeed * dt);
+        node.active = true;
       }
     }
   }
@@ -482,9 +503,33 @@
       ctx.strokeRect(b.x - 6, b.y - 6, b.width + 12, b.height + 12);
     }
 
-    // Draw water fill and animated ripples in each basin
+    // Draw water fill and animated ripples only where flow reaches
+    const pump1Aligned = state.pumpNodes[0]?.aligned ?? false;
+    const pump2Aligned = state.pumpNodes[1]?.aligned ?? false;
+    const flowReached = new Set(["reservoir", "lower-to-pump1"]);
+    if (pump1Aligned) {
+      flowReached.add("pump1-to-pump2");
+      if (pump2Aligned) {
+        flowReached.add("pump2-to-cistern");
+        flowReached.add("cistern");
+      }
+    }
+
     const waveSpeed = elapsed * 48;
-    for (const b of basins) {
+    const namedBasins = [
+      { key: "reservoir", b: reservoir },
+      ...channels.map((c) => ({ key: c.id, b: c })),
+      { key: "cistern", b: cistern },
+    ];
+
+    for (const { key, b } of namedBasins) {
+      const hasWater = flowReached.has(key);
+      if (!hasWater) {
+        ctx.fillStyle = "#1d1714";
+        ctx.fillRect(b.x, b.y, b.width, b.height);
+        continue;
+      }
+
       const waterGrad = ctx.createLinearGradient(0, b.y, 0, b.y + b.height);
       waterGrad.addColorStop(0, "#2f8ca3");
       waterGrad.addColorStop(0.5, "#1f687d");
@@ -538,6 +583,25 @@
         ctx.arc(0, 0, node.radius + 9, 0, Math.PI * 2);
         ctx.stroke();
       }
+
+      // Alignment feedback ring
+      ctx.strokeStyle = node.aligned
+        ? "rgba(99, 199, 138, 0.9)"
+        : "rgba(224, 90, 71, 0.65)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, node.radius + 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating outlet nozzle
+      ctx.save();
+      ctx.rotate(node.angle);
+      ctx.fillStyle = node.aligned ? "#63c78a" : "#c97442";
+      ctx.fillRect(node.radius - 6, -9, 16, 18);
+      ctx.strokeStyle = "#3d1e0f";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(node.radius - 6, -9, 16, 18);
+      ctx.restore();
 
       // Screw-pump housing
       ctx.fillStyle = isSelected ? "#c97442" : "#8f4b27";
