@@ -898,6 +898,38 @@
       ctx.fill();
       ctx.restore();
 
+      // Active rotation indicator (spinning dashed arc)
+      if (node.active) {
+        ctx.save();
+        ctx.rotate(node.angle * 1.5);
+        ctx.strokeStyle = "rgba(255, 224, 150, 0.9)";
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([8, 8]);
+        ctx.beginPath();
+        ctx.arc(0, 0, node.radius + 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Blocked flow indicator when misaligned and parcels are waiting at this pump
+      const pumpKey = `pump${node.id}`;
+      const isBlocked =
+        !node.aligned &&
+        state.parcels.some((p) => p.currentNode === pumpKey && p.movementState === "waiting");
+      if (isBlocked) {
+        ctx.fillStyle = "#e05a47";
+        ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("BLOCKED", 0, node.radius + 16);
+      } else if (node.aligned) {
+        ctx.fillStyle = "#63c78a";
+        ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("ALIGNED", 0, node.radius + 16);
+      }
+
       // Node number badge
       ctx.fillStyle = isSelected ? "#ffcc70" : "#231a15";
       ctx.beginPath();
@@ -930,39 +962,53 @@
     return `Water is flowing! Deliver ${LEVEL_1.targetDeliveries} parcels to the Upper Cistern (${state.deliveredCount}/${LEVEL_1.targetDeliveries}).`;
   }
 
-  function drawControlHint() {
+  function drawHUD() {
     if (state.gameState !== GAME_STATES.PLAYING) return;
 
-    ctx.save();
-    // Top-left level & cistern delivery HUD
-    ctx.fillStyle = "rgba(22, 16, 13, 0.82)";
-    ctx.fillRect(72, 68, 310, 40);
-    ctx.strokeStyle = "rgba(232, 138, 68, 0.5)";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(72, 68, 310, 40);
+    const pct = Math.round((state.deliveredCount / LEVEL_1.targetDeliveries) * 100);
+    const selectedPump = state.pumpNodes[state.selectedNodeIndex];
 
-    ctx.fillStyle = "#f4ece1";
+    ctx.save();
+    // Top HUD bar positioned inside the top wall margin (clear of playable chamber)
+    ctx.fillStyle = "rgba(20, 14, 11, 0.9)";
+    ctx.fillRect(56, 8, WORLD.width - 112, 40);
+    ctx.strokeStyle = "rgba(232, 138, 68, 0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(56, 8, WORLD.width - 112, 40);
+
     ctx.font = "600 14px system-ui, -apple-system, sans-serif";
-    ctx.textAlign = "left";
     ctx.textBaseline = "middle";
+
+    // Level name (left)
+    ctx.fillStyle = "#f4ece1";
+    ctx.textAlign = "left";
+    ctx.fillText(LEVEL_1.name, 74, 28);
+
+    // Selected pump & objective (center)
+    ctx.fillStyle = "#ffcc70";
+    ctx.textAlign = "center";
     ctx.fillText(
-      `${LEVEL_1.name}  •  Cistern: ${state.deliveredCount}/${LEVEL_1.targetDeliveries}`,
-      86,
-      88
+      `Selected: Pump ${selectedPump ? selectedPump.id : "-"}   •   Objective: Fill Upper Cistern (${state.deliveredCount}/${LEVEL_1.targetDeliveries})`,
+      WORLD.width * 0.5,
+      28
     );
 
-    // Bottom contextual tutorial hint
-    ctx.fillStyle = "rgba(22, 16, 13, 0.82)";
-    ctx.fillRect(WORLD.width * 0.5 - 350, WORLD.height - 46, 700, 32);
+    // Cistern fill percentage (right)
+    ctx.fillStyle = pct >= 100 ? "#63c78a" : "#7ee8ff";
+    ctx.textAlign = "right";
+    ctx.fillText(`Cistern: ${pct}%`, WORLD.width - 74, 28);
+
+    // Bottom contextual tutorial hint positioned inside the bottom wall margin
+    ctx.fillStyle = "rgba(20, 14, 11, 0.9)";
+    ctx.fillRect(WORLD.width * 0.5 - 360, WORLD.height - 46, 720, 34);
     ctx.strokeStyle = "rgba(232, 138, 68, 0.45)";
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(WORLD.width * 0.5 - 350, WORLD.height - 46, 700, 32);
+    ctx.strokeRect(WORLD.width * 0.5 - 360, WORLD.height - 46, 720, 34);
 
     ctx.fillStyle = "#e8d8c8";
     ctx.font = "500 14px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(getTutorialHint(), WORLD.width * 0.5, WORLD.height - 30);
+    ctx.fillText(getTutorialHint(), WORLD.width * 0.5, WORLD.height - 29);
     ctx.restore();
   }
 
@@ -1070,7 +1116,7 @@
     drawPumpNodes();
     drawTerracottaWalls();
     drawChamberVignette();
-    drawControlHint();
+    drawHUD();
     drawStateOverlay();
 
     ctx.restore();
