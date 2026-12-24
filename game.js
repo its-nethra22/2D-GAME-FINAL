@@ -87,8 +87,28 @@
       ArrowRight: false,
     },
     pumpNodes: [
-      { id: 1, x: 500, y: 484, radius: 36, angle: 0, connects: ["lower-to-pump1", "pump1-to-pump2"] },
-      { id: 2, x: 790, y: 314, radius: 36, angle: 0, connects: ["pump1-to-pump2", "pump2-to-cistern"] },
+      {
+        id: 1,
+        x: 500,
+        y: 484,
+        radius: 36,
+        angle: 0,
+        rotationSpeed: 3.2,
+        direction: 0,
+        active: false,
+        connects: ["lower-to-pump1", "pump1-to-pump2"],
+      },
+      {
+        id: 2,
+        x: 790,
+        y: 314,
+        radius: 36,
+        angle: 0,
+        rotationSpeed: 3.2,
+        direction: 0,
+        active: false,
+        connects: ["pump1-to-pump2", "pump2-to-cistern"],
+      },
     ],
   };
 
@@ -99,6 +119,8 @@
     state.keys.ArrowRight = false;
     for (const node of state.pumpNodes) {
       node.angle = 0;
+      node.direction = 0;
+      node.active = false;
     }
   }
 
@@ -246,14 +268,26 @@
   function updateGameplay(dt) {
     state.playTime += dt;
 
-    const rotSpeed = 2.6;
-    const selected = state.pumpNodes[state.selectedNodeIndex];
-    if (selected) {
-      if (state.keys.ArrowLeft) {
-        selected.angle -= rotSpeed * dt;
+    for (let i = 0; i < state.pumpNodes.length; i++) {
+      const node = state.pumpNodes[i];
+      if (i === state.selectedNodeIndex) {
+        if (state.keys.ArrowLeft && !state.keys.ArrowRight) {
+          node.direction = -1;
+          node.active = true;
+        } else if (state.keys.ArrowRight && !state.keys.ArrowLeft) {
+          node.direction = 1;
+          node.active = true;
+        } else {
+          node.direction = 0;
+          node.active = false;
+        }
+      } else {
+        node.direction = 0;
+        node.active = false;
       }
-      if (state.keys.ArrowRight) {
-        selected.angle += rotSpeed * dt;
+
+      if (node.active && node.direction !== 0) {
+        node.angle += node.direction * node.rotationSpeed * dt;
       }
     }
   }
@@ -514,21 +548,34 @@
       ctx.lineWidth = 3;
       ctx.stroke();
 
-      // Rotating Archimedes screw blades
+      // Rotating Archimedes spiral inside pump
       ctx.save();
-      ctx.rotate(node.angle);
-      ctx.strokeStyle = "#f4d1a6";
-      ctx.lineWidth = 4;
-      for (let b = 0; b < 3; b++) {
-        const a = (b * Math.PI * 2) / 3;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(a) * (node.radius - 7), Math.sin(a) * (node.radius - 7));
-        ctx.stroke();
-      }
-      ctx.fillStyle = "#f4ece1";
       ctx.beginPath();
-      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.arc(0, 0, node.radius - 4, 0, Math.PI * 2);
+      ctx.clip();
+
+      ctx.rotate(node.angle);
+      ctx.strokeStyle = node.active ? "#fff0d1" : "#f4d1a6";
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      const turns = 2.25;
+      const steps = 48;
+      const maxR = node.radius - 6;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const theta = t * Math.PI * 2 * turns;
+        const r = t * maxR;
+        const sx = Math.cos(theta) * r;
+        const sy = Math.sin(theta) * r;
+        if (s === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = node.active ? "#ffcc70" : "#f4ece1";
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
