@@ -19,6 +19,9 @@
   }
 
   function isNodeAligned(node) {
+    if (node.validOrientations) {
+      return node.validOrientations.includes(node.orientation);
+    }
     return node.orientation === node.targetOrientation;
   }
 
@@ -159,7 +162,7 @@
         ],
       },
       pumps: [
-        { id: 1, x: 640, y: 425, radius: 34, orientation: 1, targetOrientation: 3 },
+        { id: 1, x: 640, y: 425, radius: 34, orientation: 1, targetOrientation: 0, validOrientations: [0, 2] },
         { id: 2, x: 340, y: 270, radius: 34, orientation: 1, targetOrientation: 2 },
         { id: 3, x: 940, y: 270, radius: 34, orientation: 2, targetOrientation: 0 },
       ],
@@ -193,6 +196,8 @@
     parcelSpawnTimer: 0,
     deliveredCount: 0,
     cisternFill: 0,
+    cisternCounts: [0, 0],
+    cisternFills: [0, 0],
     pressure: 0,
     spotlight: {
       x: 640,
@@ -248,6 +253,8 @@
     state.parcelSpawnTimer = 0.6;
     state.deliveredCount = 0;
     state.cisternFill = 0;
+    state.cisternCounts = [0, 0];
+    state.cisternFills = [0, 0];
     state.pressure = 0;
     state.spotlight.angle = 0;
     state.keys.ArrowLeft = false;
@@ -493,6 +500,14 @@
 
     const targetFill = Math.min(1, state.deliveredCount / level.targetDeliveries);
     state.cisternFill += (targetFill - state.cisternFill) * Math.min(1, dt * 4);
+
+    if (level.id === 3) {
+      const perTarget = level.targetDeliveries / 2;
+      for (let c = 0; c < 2; c++) {
+        const tf = Math.min(1, state.cisternCounts[c] / perTarget);
+        state.cisternFills[c] += (tf - state.cisternFills[c]) * Math.min(1, dt * 4);
+      }
+    }
   }
 
   function updateThermalCracks(dt) {
@@ -575,6 +590,11 @@
 
   function updateParcels(dt) {
     const level = getActiveLevel();
+    if (level.id === 3) {
+      updateLevel3Parcels(dt, level);
+      return;
+    }
+
     const { channels, cistern } = level.chamber;
     const pumps = state.pumpNodes;
 
@@ -906,10 +926,17 @@
 
     for (const { key, isCistern, b } of namedBasins) {
       if (isCistern) {
+        const cisternIdx = key === "cistern-1" ? 1 : 0;
+        const fillRatio = level.id === 3 ? state.cisternFills[cisternIdx] : state.cisternFill;
+        const pct =
+          level.id === 3
+            ? Math.min(100, Math.round((state.cisternCounts[cisternIdx] / (level.targetDeliveries / 2)) * 100))
+            : Math.round((state.deliveredCount / level.targetDeliveries) * 100);
+
         ctx.fillStyle = "#1d1714";
         ctx.fillRect(b.x, b.y, b.width, b.height);
 
-        const fillH = b.height * state.cisternFill;
+        const fillH = b.height * fillRatio;
         if (fillH > 1) {
           const surfaceY = b.y + b.height - fillH;
           const waterGrad = ctx.createLinearGradient(0, surfaceY, 0, b.y + b.height);
@@ -990,6 +1017,177 @@
       ctx.fillText("UPPER CISTERN", c.x + c.width * 0.5, c.y - 14);
     }
     ctx.restore();
+  }
+
+  function updateLevel3Parcels(dt, level) {
+    const { channels, cisterns } = level.chamber;
+    const [pump1, pump2, pump3] = state.pumpNodes;
+    const [chFeed, chLeft, chRight, chLeftTop, chRightTop] = channels;
+    const perTarget = level.targetDeliveries / 2;
+
+    state.parcelSpawnTimer -= dt;
+    if (state.parcelSpawnTimer <= 0 && state.parcels.length < 18) {
+      spawnParcel();
+      state.parcelSpawnTimer = 1.35;
+    }
+
+    for (let i = state.parcels.length - 1; i >= 0; i--) {
+      const p = state.parcels[i];
+
+      if (level.thermalCracksEnabled) {
+        const hitCrack = state.thermalCracks.some((crack) => {
+          const r = p.radius * 0.75 + crack.hitRadius;
+          return pointToSegmentDistSq(p.x, p.y, crack.x1, crack.y1, crack.x2, crack.y2) <= r * r;
+        });
+        if (hitCrack) {
+          spawnSplash(p.x, p.y, "#ff9e5e", 7);
+          state.parcels.splice(i, 1);
+          if (level.pressureEnabled) {
+            state.pressure = Math.min(100, state.pressure + 6);
+            if (state.pressure >= 100) {
+              setGameState(GAME_STATES.DEFEAT);
+              return;
+            }
+          }
+          continue;
+        }
+      }
+
+      if (p.stage === "channel") {
+        if (p.index === 0) {
+          p.movementState = "flowing";
+          p.progress += dt * 0.85;
+          p.x = chFeed.x + chFeed.width * Math.min(1, p.progress);
+          p.y = chFeed.y + chFeed.height * 0.5;
+          if (p.progress >= 1) {
+            p.stage = "pump";
+            p.index = 0;
+            p.progress = 0;
+          }
+        } else if (p.index === 1) {
+          // Left branch: flows right-to-left toward Pump 2
+          p.movementState = "flowing";
+          p.progress += dt * 0.6;
+          p.x = chLeft.x + chLeft.width * (1 - Math.min(1, p.progress));
+          p.y = chLeft.y + chLeft.height * 0.5;
+          if (p.progress >= 1) {
+            p.stage = "pump";
+            p.index = 1;
+            p.progress = 0;
+          }
+        } else if (p.index === 2) {
+          // Right branch: flows left-to-right toward Pump 3
+          p.movementState = "flowing";
+          p.progress += dt * 0.6;
+          p.x = chRight.x + chRight.width * Math.min(1, p.progress);
+          p.y = chRight.y + chRight.height * 0.5;
+          if (p.progress >= 1) {
+            p.stage = "pump";
+            p.index = 2;
+            p.progress = 0;
+          }
+        } else if (p.index === 3) {
+          // Left top channel: flows right-to-left into Left Cistern
+          p.movementState = "flowing";
+          p.progress += dt * 0.85;
+          p.x = chLeftTop.x + chLeftTop.width * (1 - Math.min(1, p.progress));
+          p.y = chLeftTop.y + chLeftTop.height * 0.5;
+          if (p.progress >= 1 || circleRectOverlap(p.x, p.y, p.radius, cisterns[0].bounds)) {
+            p.stage = "cistern";
+            p.branch = 0;
+            p.progress = 0;
+            state.cisternCounts[0] += 1;
+            state.deliveredCount = Math.min(perTarget, state.cisternCounts[0]) + Math.min(perTarget, state.cisternCounts[1]);
+            spawnSplash(p.x, p.y, "#7ee8ff", 8);
+            if (level.pressureEnabled) state.pressure = Math.max(0, state.pressure - 8);
+            if (state.cisternCounts[0] >= perTarget && state.cisternCounts[1] >= perTarget) {
+              setGameState(GAME_STATES.VICTORY);
+            }
+          }
+        } else if (p.index === 4) {
+          // Right top channel: flows left-to-right into Right Cistern
+          p.movementState = "flowing";
+          p.progress += dt * 0.85;
+          p.x = chRightTop.x + chRightTop.width * Math.min(1, p.progress);
+          p.y = chRightTop.y + chRightTop.height * 0.5;
+          if (p.progress >= 1 || circleRectOverlap(p.x, p.y, p.radius, cisterns[1].bounds)) {
+            p.stage = "cistern";
+            p.branch = 1;
+            p.progress = 0;
+            state.cisternCounts[1] += 1;
+            state.deliveredCount = Math.min(perTarget, state.cisternCounts[0]) + Math.min(perTarget, state.cisternCounts[1]);
+            spawnSplash(p.x, p.y, "#7ee8ff", 8);
+            if (level.pressureEnabled) state.pressure = Math.max(0, state.pressure - 8);
+            if (state.cisternCounts[0] >= perTarget && state.cisternCounts[1] >= perTarget) {
+              setGameState(GAME_STATES.VICTORY);
+            }
+          }
+        }
+      } else if (p.stage === "pump") {
+        if (p.index === 0) {
+          // Middle Pump 1: orientation 2 -> Left, orientation 0 -> Right
+          if (pump1.aligned) {
+            p.movementState = "lifting";
+            p.progress += dt * 1.1;
+            p.x = pump1.x;
+            const startY = chFeed.y + chFeed.height * 0.5;
+            const endY = chLeft.y + chLeft.height * 0.5;
+            p.y = startY + (endY - startY) * Math.min(1, p.progress);
+            if (p.progress >= 1) {
+              p.stage = "channel";
+              p.index = pump1.orientation === 2 ? 1 : 2;
+              p.progress = 0;
+            }
+          } else {
+            p.movementState = "waiting";
+            p.x = pump1.x;
+            p.y = chFeed.y + chFeed.height * 0.5;
+          }
+        } else if (p.index === 1) {
+          if (pump2.aligned) {
+            p.movementState = "lifting";
+            p.progress += dt * 1.1;
+            p.x = pump2.x;
+            const startY = chLeft.y + chLeft.height * 0.5;
+            const endY = chLeftTop.y + chLeftTop.height * 0.5;
+            p.y = startY + (endY - startY) * Math.min(1, p.progress);
+            if (p.progress >= 1) {
+              p.stage = "channel";
+              p.index = 3;
+              p.progress = 0;
+            }
+          } else {
+            p.movementState = "waiting";
+            p.x = pump2.x + 16;
+            p.y = chLeft.y + chLeft.height * 0.5;
+          }
+        } else if (p.index === 2) {
+          if (pump3.aligned) {
+            p.movementState = "lifting";
+            p.progress += dt * 1.1;
+            p.x = pump3.x;
+            const startY = chRight.y + chRight.height * 0.5;
+            const endY = chRightTop.y + chRightTop.height * 0.5;
+            p.y = startY + (endY - startY) * Math.min(1, p.progress);
+            if (p.progress >= 1) {
+              p.stage = "channel";
+              p.index = 4;
+              p.progress = 0;
+            }
+          } else {
+            p.movementState = "waiting";
+            p.x = pump3.x - 16;
+            p.y = chRight.y + chRight.height * 0.5;
+          }
+        }
+      } else if (p.stage === "cistern") {
+        p.movementState = "delivered";
+        p.progress += dt * 1.4;
+        if (p.progress >= 1) {
+          state.parcels.splice(i, 1);
+        }
+      }
+    }
   }
 
   function drawThermalCracks(elapsed) {
