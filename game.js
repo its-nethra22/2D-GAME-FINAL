@@ -19,6 +19,56 @@
     wallThickness: 56,
   };
 
+  // Precise chamber geometry and collision boundaries
+  const CHAMBER = {
+    reservoir: {
+      x: 110,
+      y: 520,
+      width: 260,
+      height: 110,
+      bounds: { left: 110, top: 520, right: 370, bottom: 630 },
+    },
+    channels: [
+      {
+        id: "lower-to-pump1",
+        x: 370,
+        y: 545,
+        width: 130,
+        height: 44,
+        bounds: { left: 370, top: 545, right: 500, bottom: 589 },
+      },
+      {
+        id: "pump1-to-pump2",
+        x: 500,
+        y: 380,
+        width: 290,
+        height: 44,
+        bounds: { left: 500, top: 380, right: 790, bottom: 424 },
+      },
+      {
+        id: "pump2-to-cistern",
+        x: 790,
+        y: 205,
+        width: 130,
+        height: 44,
+        bounds: { left: 790, top: 205, right: 920, bottom: 249 },
+      },
+    ],
+    cistern: {
+      x: 920,
+      y: 150,
+      width: 250,
+      height: 130,
+      bounds: { left: 920, top: 150, right: 1170, bottom: 280 },
+    },
+    colliders: [
+      { id: "wall-top", left: 0, top: 0, right: 1280, bottom: 56 },
+      { id: "wall-bottom", left: 0, top: 664, right: 1280, bottom: 720 },
+      { id: "wall-left", left: 0, top: 56, right: 56, bottom: 664 },
+      { id: "wall-right", left: 1224, top: 56, right: 1280, bottom: 664 },
+    ],
+  };
+
   const state = {
     gameState: GAME_STATES.TITLE,
     width: 0,
@@ -37,9 +87,8 @@
       ArrowRight: false,
     },
     pumpNodes: [
-      { id: 1, x: 320, y: 510, radius: 34, angle: 0 },
-      { id: 2, x: 640, y: 510, radius: 34, angle: 0 },
-      { id: 3, x: 980, y: 510, radius: 34, angle: 0 },
+      { id: 1, x: 500, y: 484, radius: 36, angle: 0, connects: ["lower-to-pump1", "pump1-to-pump2"] },
+      { id: 2, x: 790, y: 314, radius: 36, angle: 0, connects: ["pump1-to-pump2", "pump2-to-cistern"] },
     ],
   };
 
@@ -387,42 +436,56 @@
   }
 
   function drawWaterChannels(elapsed) {
-    const channelY = 510;
-    const channelH = 74;
-    const channelX = 110;
-    const channelW = 1060;
+    const { reservoir, channels, cistern } = CHAMBER;
 
-    ctx.fillStyle = "#191513";
-    ctx.fillRect(channelX - 8, channelY - 8, channelW + 16, channelH + 16);
-    ctx.strokeStyle = "#5e4a3e";
-    ctx.lineWidth = 4;
-    ctx.strokeRect(channelX - 8, channelY - 8, channelW + 16, channelH + 16);
-
-    const waterGrad = ctx.createLinearGradient(0, channelY, 0, channelY + channelH);
-    waterGrad.addColorStop(0, "#2f8ca3");
-    waterGrad.addColorStop(0.5, "#1f687d");
-    waterGrad.addColorStop(1, "#144657");
-    ctx.fillStyle = waterGrad;
-    ctx.fillRect(channelX, channelY, channelW, channelH);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(channelX, channelY, channelW, channelH);
-    ctx.clip();
-
-    ctx.strokeStyle = "rgba(186, 240, 255, 0.28)";
-    ctx.lineWidth = 2;
-    const waveSpeed = elapsed * 48;
-    for (let row = 0; row < 3; row++) {
-      const baseY = channelY + 18 + row * 20;
-      ctx.beginPath();
-      for (let x = channelX; x <= channelX + channelW; x += 16) {
-        const y = baseY + Math.sin((x + waveSpeed + row * 40) * 0.03) * 3;
-        if (x === channelX) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
+    // Draw stone/ceramic trough borders for reservoir, channels, and cistern
+    const basins = [reservoir, ...channels, cistern];
+    for (const b of basins) {
+      ctx.fillStyle = "#191513";
+      ctx.fillRect(b.x - 6, b.y - 6, b.width + 12, b.height + 12);
+      ctx.strokeStyle = "#5e4a3e";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(b.x - 6, b.y - 6, b.width + 12, b.height + 12);
     }
+
+    // Draw water fill and animated ripples in each basin
+    const waveSpeed = elapsed * 48;
+    for (const b of basins) {
+      const waterGrad = ctx.createLinearGradient(0, b.y, 0, b.y + b.height);
+      waterGrad.addColorStop(0, "#2f8ca3");
+      waterGrad.addColorStop(0.5, "#1f687d");
+      waterGrad.addColorStop(1, "#144657");
+      ctx.fillStyle = waterGrad;
+      ctx.fillRect(b.x, b.y, b.width, b.height);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(b.x, b.y, b.width, b.height);
+      ctx.clip();
+
+      ctx.strokeStyle = "rgba(186, 240, 255, 0.25)";
+      ctx.lineWidth = 2;
+      const rows = Math.max(2, Math.floor(b.height / 28));
+      for (let r = 0; r < rows; r++) {
+        const baseY = b.y + 14 + r * 24;
+        ctx.beginPath();
+        for (let x = b.x; x <= b.x + b.width; x += 14) {
+          const y = baseY + Math.sin((x + waveSpeed + r * 35) * 0.035) * 2.5;
+          if (x === b.x) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Labels for reservoir & cistern
+    ctx.save();
+    ctx.fillStyle = "rgba(244, 236, 225, 0.72)";
+    ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("LOWER RESERVOIR", reservoir.x + reservoir.width * 0.5, reservoir.y - 14);
+    ctx.fillText("UPPER CISTERN", cistern.x + cistern.width * 0.5, cistern.y - 14);
     ctx.restore();
   }
 
@@ -499,7 +562,7 @@
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(
-      "Click or [1-3] Select Screw-Pump   •   [← / →] Rotate Pump   •   [P] Pause",
+      "Click or [1-2] Select Screw-Pump   •   [← / →] Rotate Pump   •   [P] Pause",
       WORLD.width * 0.5,
       WORLD.height - 30
     );
