@@ -1573,7 +1573,7 @@
     switch (state.gameState) {
       case GAME_STATES.TITLE:
         drawOverlayCard(
-          "Kiln-Glaze Archimedes",
+          "Ceramic Archimedes",
           "Master the kiln, copper pipes, and water channels",
           "Press Enter, Space, or Click to Start",
           "#e88a44",
