@@ -122,6 +122,32 @@
     parcelSpawnTimer: 0,
     deliveredCount: 0,
     cisternFill: 0,
+    thermalCracks: [
+      {
+        id: "crack-1",
+        x1: 615,
+        y1: 350,
+        x2: 665,
+        y2: 350,
+        baseY: 350,
+        amplitude: 70,
+        speed: 1.4,
+        phase: 0,
+        hitRadius: 5, // Forgiving collision boundary
+      },
+      {
+        id: "crack-2",
+        x1: 835,
+        y1: 185,
+        x2: 880,
+        y2: 185,
+        baseY: 185,
+        amplitude: 55,
+        speed: 1.2,
+        phase: Math.PI * 0.5,
+        hitRadius: 5,
+      },
+    ],
     keys: {
       ArrowLeft: false,
       ArrowRight: false,
@@ -348,8 +374,32 @@
 
     updateParcels(dt);
 
+    if (LEVEL_1.thermalCracksEnabled) {
+      updateThermalCracks(dt);
+    }
+
     const targetFill = Math.min(1, state.deliveredCount / LEVEL_1.targetDeliveries);
     state.cisternFill += (targetFill - state.cisternFill) * Math.min(1, dt * 4);
+  }
+
+  function updateThermalCracks(dt) {
+    for (const crack of state.thermalCracks) {
+      crack.phase += crack.speed * dt;
+      const y = crack.baseY + Math.sin(crack.phase) * crack.amplitude;
+      crack.y1 = y;
+      crack.y2 = y;
+    }
+  }
+
+  function pointToSegmentDistSq(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return (px - x1) ** 2 + (py - y1) ** 2;
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    const projX = x1 + t * dx;
+    const projY = y1 + t * dy;
+    return (px - projX) ** 2 + (py - projY) ** 2;
   }
 
   function spawnParcel() {
@@ -383,6 +433,17 @@
 
     for (let i = state.parcels.length - 1; i >= 0; i--) {
       const p = state.parcels[i];
+
+      if (LEVEL_1.thermalCracksEnabled) {
+        const hitCrack = state.thermalCracks.some((crack) => {
+          const r = p.radius * 0.75 + crack.hitRadius; // Forgiving hitbox
+          return pointToSegmentDistSq(p.x, p.y, crack.x1, crack.y1, crack.x2, crack.y2) <= r * r;
+        });
+        if (hitCrack) {
+          state.parcels.splice(i, 1);
+          continue;
+        }
+      }
 
       if (p.currentNode === "lower-to-pump1") {
         p.movementState = "flowing";
@@ -796,6 +857,35 @@
     ctx.restore();
   }
 
+  function drawThermalCracks(elapsed) {
+    if (!LEVEL_1.thermalCracksEnabled) return;
+
+    for (const crack of state.thermalCracks) {
+      const flicker = 0.75 + 0.25 * Math.sin(elapsed * 12 + crack.phase);
+      const midX = (crack.x1 + crack.x2) * 0.5;
+      const midY = (crack.y1 + crack.y2) * 0.5 + Math.sin(elapsed * 8) * 3;
+
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 92, 40, ${0.45 * flicker})`;
+      ctx.lineWidth = 8;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(crack.x1, crack.y1);
+      ctx.lineTo(midX, midY);
+      ctx.lineTo(crack.x2, crack.y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 214, 120, ${0.95 * flicker})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(crack.x1, crack.y1);
+      ctx.lineTo(midX, midY);
+      ctx.lineTo(crack.x2, crack.y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function drawParcels(elapsed) {
     for (const p of state.parcels) {
       const bob = Math.sin(elapsed * 6 + p.x * 0.05) * 2;
@@ -1113,6 +1203,7 @@
     drawWaterChannels(ambientTime);
     drawCopperPipeNetwork();
     drawParcels(ambientTime);
+    drawThermalCracks(ambientTime);
     drawPumpNodes();
     drawTerracottaWalls();
     drawChamberVignette();
